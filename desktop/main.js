@@ -612,12 +612,10 @@ function protectWindowForCapture(win) {
 function startCaptureProtectionReassert() {
   if (process.platform !== 'win32' || captureProtectionReassertTimer) return;
   captureProtectionReassertTimer = setInterval(() => {
-    if (!captureProtectionEnabled) return;
-    for (const win of [mainWindow, overlayWindow]) {
-      if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) continue;
-      if (typeof win.isVisible === 'function' && !win.isVisible()) continue;
-      reassertNativeWindowCaptureProtection(win);
-    }
+    // The transparent overlay already manages capture protection separately.
+    const win = mainWindow;
+    if (!captureProtectionEnabled || !win || win.isDestroyed() || !win.isVisible()) return;
+    reassertNativeWindowCaptureProtection(win);
   }, 500);
   if (typeof captureProtectionReassertTimer.unref === 'function') {
     captureProtectionReassertTimer.unref();
