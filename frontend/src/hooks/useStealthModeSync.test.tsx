@@ -32,26 +32,26 @@ describe('useStealthModeSync', () => {
     ;(window as unknown as { electronAPI: unknown }).electronAPI = { syncStealthMode }
 
     const { rerender } = render(<Harness />)
-    expect(syncStealthMode).toHaveBeenLastCalledWith({ active: false, writtenExamMode: false })
+    expect(syncStealthMode).toHaveBeenLastCalledWith({ active: false })
 
     // 只开笔试模式、未开始录制：不隐身
     setStoreState(false, true)
     rerender(<Harness />)
-    expect(syncStealthMode).toHaveBeenLastCalledWith({ active: false, writtenExamMode: true })
+    expect(syncStealthMode).toHaveBeenLastCalledWith({ active: false })
 
     // 开始笔试（笔试模式 + 录制中）：进入隐身
     setStoreState(true, true)
     rerender(<Harness />)
-    expect(syncStealthMode).toHaveBeenLastCalledWith({ active: true, writtenExamMode: true })
+    expect(syncStealthMode).toHaveBeenLastCalledWith({ active: true })
 
     // 结束笔试：恢复
     setStoreState(false, true)
     rerender(<Harness />)
-    expect(syncStealthMode).toHaveBeenLastCalledWith({ active: false, writtenExamMode: true })
+    expect(syncStealthMode).toHaveBeenLastCalledWith({ active: false })
 
     setStoreState(false, false)
     rerender(<Harness />)
-    expect(syncStealthMode).toHaveBeenLastCalledWith({ active: false, writtenExamMode: false })
+    expect(syncStealthMode).toHaveBeenLastCalledWith({ active: false })
   })
 
   it('stays inactive for plain interview recording (non-exam)', () => {
@@ -61,7 +61,7 @@ describe('useStealthModeSync', () => {
     const { rerender } = render(<Harness />)
     setStoreState(true, false)
     rerender(<Harness />)
-    expect(syncStealthMode).toHaveBeenLastCalledWith({ active: false, writtenExamMode: false })
+    expect(syncStealthMode).toHaveBeenLastCalledWith({ active: false })
   })
 
   it('is a no-op without electronAPI (browser mode)', () => {

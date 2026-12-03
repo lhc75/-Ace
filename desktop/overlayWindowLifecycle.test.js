@@ -28,10 +28,10 @@ function mockWindow(visible, bounds) {
   };
 }
 
-function fixture(platform) {
+function fixture(platform, { mainVisible = true } = {}) {
   const handlers = new Map();
   const display = { workArea: { x: 0, y: 32, width: 1280, height: 720 } };
-  const main = mockWindow(true);
+  const main = mockWindow(mainVisible);
   const overlay = mockWindow(false, { x: 270, y: 130, width: 480, height: 320 });
   const electron = {
     app: {
@@ -49,6 +49,7 @@ function fixture(platform) {
     mainWindow = testMain;
     createOverlayWindow = () => { overlayWindow = testOverlay; };
     loadOverlayWindowState = () => ({ positions: {} });
+    applyOverlayMousePassthrough = () => {};
     globalThis.toggle = () => {
       overlayToggleBlockedUntil = 0;
       shortcutCallbacks.toggleInterviewOverlay();
@@ -95,7 +96,7 @@ function fixture(platform) {
     toggle: context.toggle,
     finishLoading: context.finishLoading,
     sync: (payload) => handlers.get('sync-overlay-window')({}, payload),
-    setExamMode: (writtenExamMode) => handlers.get('sync-stealth-mode')({}, { active: false, writtenExamMode }),
+    syncStealth: (payload) => handlers.get('sync-stealth-mode')({}, payload),
     state: () => handlers.get('get-overlay-state')(),
   };
 }
@@ -140,25 +141,41 @@ for (const platform of ['darwin', 'win32']) {
     assert.deepEqual(overlay.calls, ['hide']);
     assert.equal(state().visible, false);
     assert.equal(main.isVisible(), true);
+    assert.deepEqual(main.calls, []);
   });
 
-  test(`${platform}: exam shortcut and explicit session open restore main on explicit close`, () => {
-    const { main, overlay, toggle, sync, setExamMode } = fixture(platform);
-    setExamMode(true);
-    toggle();
+  for (const [examMode, payload] of [
+    ['off', { active: false }],
+    ['enabled', { active: false, writtenExamMode: true }],
+    ['running', { active: true, writtenExamMode: true }],
+  ]) {
+    test(`${platform}: shortcut leaves main visibility and focus alone with exam mode ${examMode}`, () => {
+      for (const mainVisible of [true, false]) {
+        const { main, overlay, toggle, syncStealth } = fixture(platform, { mainVisible });
+        syncStealth(payload);
+
+        toggle();
+        assert.equal(overlay.isVisible(), true);
+        assert.equal(main.isVisible(), mainVisible);
+        toggle();
+        assert.equal(overlay.isVisible(), false);
+        assert.equal(main.isVisible(), mainVisible);
+        assert.deepEqual(main.calls, []);
+      }
+    });
+  }
+
+  test(`${platform}: explicit session open and close hide and restore the main window`, () => {
+    const { main, overlay, toggle, sync } = fixture(platform);
+    sync({ visible: true });
     assert.equal(main.isVisible(), false);
     assert.equal(overlay.isVisible(), true);
     toggle();
     assert.equal(main.isVisible(), false);
-    sync({ visible: false });
-    assert.deepEqual(main.calls, ['hide', 'show', 'focus']);
-
-    setExamMode(false);
-    sync({ visible: true });
-    assert.equal(main.isVisible(), false);
     sync({ enabled: false, visible: false });
     assert.equal(main.isVisible(), true);
     assert.equal(overlay.isVisible(), false);
+    assert.deepEqual(main.calls, ['hide', 'show', 'focus']);
   });
 
   test(`${platform}: mode and focus geometry update in place`, () => {

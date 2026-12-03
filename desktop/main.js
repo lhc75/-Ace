@@ -230,7 +230,6 @@ const protectedOverlayEnabled = process.platform === 'darwin'
   && app.commandLine.hasSwitch('ace-protected-overlay');
 let protectedOverlayFailureReported = false;
 let stealthModeActive = false;
-let writtenExamMode = false;
 // 隐身期间悬浮窗是否临时可交互：悬浮窗渲染进程检测到光标进入面板时置 true
 // （放行点击/滚动/拖动到面板本身），光标离开置 false（点击重新穿透到考试窗口）。
 // 悬浮窗是 focusable:false 的非激活 panel，点击它不会让考试窗口失去 key 焦点，
@@ -1923,12 +1922,9 @@ const shortcutCallbacks = {
     syncFocusOverlayShortcuts();
 
     if (nextVisible) {
-      if (writtenExamMode) hideMainWindowForOverlay();
       createOverlayWindow();
       showOverlayWindow();
     } else {
-      // 快捷键仅切换 overlay 可见性, 主窗口保持原状 (用户可通过 Cmd+B 或托盘唤回).
-      // 只有 ControlBar 的 "结束面试" 按钮会走 sync-overlay-window IPC 恢复主窗口.
       hideOverlayWindow();
     }
   },
@@ -2046,7 +2042,6 @@ ipcMain.handle('reset-shortcuts', () => {
   return result;
 });
 ipcMain.handle('sync-stealth-mode', (_event, payload = {}) => {
-  writtenExamMode = payload?.writtenExamMode === true;
   applyStealthMode(Boolean(payload?.active));
   return { ok: true, active: stealthModeActive };
 });

@@ -11,7 +11,7 @@ export function useStealthModeSync() {
   useEffect(() => {
     if (!window.electronAPI?.syncStealthMode) return
     window.electronAPI
-      .syncStealthMode({ active: isExamMode && isRecording, writtenExamMode: isExamMode })
+      .syncStealthMode({ active: isExamMode && isRecording })
       .catch(() => {})
   }, [isExamMode, isRecording])
 }
