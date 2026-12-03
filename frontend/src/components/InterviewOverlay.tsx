@@ -233,24 +233,32 @@ export default function InterviewOverlay({ protectedPresentation = false }: { pr
 
   useEffect(() => {
     syncPrefs()
+    let active = true
+    let receivedState = false
+    const removeOverlayListener = window.electronAPI?.onOverlayState?.((payload) => {
+      receivedState = true
+      applyState(payload, { persist: false })
+    })
     window.electronAPI?.getOverlayState?.()
-      .then((payload) => { if (payload) applyState(payload) })
+      .then((payload) => {
+        if (active && !receivedState && payload) applyState(payload, { persist: false })
+      })
       .catch((error) => { warnInterviewOverlaySyncIssue('bootstrap overlay state', error) })
     refreshShortcuts()
 
     const onStorage = (event: StorageEvent) => {
       if (!event.key || event.key === COLOR_SCHEME_STORAGE_KEY) applyStoredColorSchemeToDocument()
-      if (!event.key || isInterviewOverlayStorageKey(event.key)) syncPrefs()
+      if (!hasOverlayVisibilityIpc && (!event.key || isInterviewOverlayStorageKey(event.key))) syncPrefs()
     }
     window.addEventListener('storage', onStorage)
-    const removeOverlayListener = window.electronAPI?.onOverlayState?.((payload) => { applyState(payload) })
     const removeShortcutsListener = window.electronAPI?.onShortcuts?.((nextShortcuts) => { setShortcuts(nextShortcuts) })
     return () => {
+      active = false
       window.removeEventListener('storage', onStorage)
       removeOverlayListener?.()
       removeShortcutsListener?.()
     }
-  }, [applyState, refreshShortcuts, setShortcuts, syncPrefs])
+  }, [applyState, hasOverlayVisibilityIpc, refreshShortcuts, setShortcuts, syncPrefs])
 
   const suppressMouseSelection = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     event.preventDefault()

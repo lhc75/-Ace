@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import type { OverlayStatePayload } from '@/lib/interviewOverlay'
 import { useUiPrefsStore } from '@/stores/uiPrefsStore'
 
 export function useOverlayWindowSync() {
@@ -15,15 +16,20 @@ export function useOverlayWindowSync() {
   const interviewOverlayMaxLines = useUiPrefsStore((s) => s.interviewOverlayMaxLines)
   const applyInterviewOverlayState = useUiPrefsStore((s) => s.applyInterviewOverlayState)
 
-  const overlaySyncUntilRef = useRef(0)
-  const prevEnabledRef = useRef(interviewOverlayEnabled)
+  const prevEnabledRef = useRef<boolean | undefined>(undefined)
+
+  useEffect(() => {
+    return window.electronAPI?.onOverlayState?.((payload) => {
+      if (typeof payload.enabled === 'boolean') prevEnabledRef.current = payload.enabled
+      applyInterviewOverlayState(payload)
+    })
+  }, [applyInterviewOverlayState])
 
   useEffect(() => {
     if (!window.electronAPI?.syncOverlayWindow) return
-    overlaySyncUntilRef.current = Date.now() + 500
+    const enabled = useUiPrefsStore.getState().interviewOverlayEnabled
 
-    const payload: Record<string, unknown> = {
-      enabled: interviewOverlayEnabled,
+    const payload: Partial<OverlayStatePayload> & { initialize?: boolean } = {
       opacity: interviewOverlayOpacity,
       fontSize: interviewOverlayFontSize,
       fontColor: interviewOverlayFontColor,
@@ -36,11 +42,14 @@ export function useOverlayWindowSync() {
       maxLines: interviewOverlayMaxLines,
     }
 
-    // enabled OFF → force hide overlay + show main window
-    if (prevEnabledRef.current && !interviewOverlayEnabled) {
-      payload.visible = false
+    if (prevEnabledRef.current === undefined) {
+      payload.initialize = true
+      payload.enabled = enabled
+    } else if (prevEnabledRef.current !== enabled) {
+      payload.enabled = enabled
+      if (!enabled) payload.visible = false
     }
-    prevEnabledRef.current = interviewOverlayEnabled
+    prevEnabledRef.current = enabled
 
     window.electronAPI.syncOverlayWindow(payload).catch(() => {})
   }, [
@@ -65,13 +74,4 @@ export function useOverlayWindowSync() {
       }
     }
   }, [])
-
-  useEffect(() => {
-    if (!window.electronAPI?.onOverlayState) return
-    const removeOverlayListener = window.electronAPI.onOverlayState((payload) => {
-      if (Date.now() < overlaySyncUntilRef.current) return
-      applyInterviewOverlayState(payload, { persistStyle: true })
-    })
-    return () => removeOverlayListener?.()
-  }, [applyInterviewOverlayState])
 }

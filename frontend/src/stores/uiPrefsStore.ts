@@ -190,7 +190,7 @@ interface UiPrefsState {
   setInterviewOverlayPromptAutoFollow: (enabled: boolean) => void
   setInterviewOverlayMaxLines: (lines: number) => void
   syncInterviewOverlayPrefs: () => void
-  applyInterviewOverlayState: (payload: OverlayStatePayload, options?: { persistStyle?: boolean }) => void
+  applyInterviewOverlayState: (payload: Partial<OverlayStatePayload>, options?: { persist?: boolean }) => void
 }
 
 function clampAssistSplitPct(value: number): number {
@@ -360,7 +360,7 @@ export const useUiPrefsStore = create<UiPrefsState>((set) => ({
       interviewOverlayMaxLines: readOverlayMaxLines(),
     }),
   applyInterviewOverlayState: (payload, options = {}) => {
-    const shouldApplyStyle = options.persistStyle === true || payload.initialized === true
+    const shouldApplyStyle = payload.initialized !== false
     const visible = typeof payload.visible === 'boolean' ? payload.visible : null
     const enabled = shouldApplyStyle && typeof payload.enabled === 'boolean' ? payload.enabled : null
     const opacity = shouldApplyStyle ? clampNumberOrNull(payload.opacity, 0, 1, false) : null
@@ -381,17 +381,19 @@ export const useUiPrefsStore = create<UiPrefsState>((set) => ({
     const promptAutoFollow = shouldApplyStyle && typeof payload.promptAutoFollow === 'boolean' ? payload.promptAutoFollow : null
     const maxLines = shouldApplyStyle ? clampNumberOrNull(payload.maxLines, 0, 50) : null
 
-    if (enabled !== null) persistOverlayPrefSilently(KEYS.enabled, enabled ? '1' : '0')
-    if (opacity !== null) persistOverlayPrefSilently(KEYS.opacity, String(opacity))
-    if (fontSize !== null) persistOverlayPrefSilently(KEYS.fontSize, String(fontSize))
-    if (fontColor !== null) persistOverlayPrefSilently(KEYS.fontColor, fontColor)
-    if (mode !== null) persistOverlayPrefSilently(KEYS.mode, mode)
-    if (showBg !== null) persistOverlayPrefSilently(KEYS.showBg, showBg ? '1' : '0')
-    if (focusWidthPct !== null) persistOverlayPrefSilently(KEYS.focusWidthPct, String(focusWidthPct))
-    if (focusHeightPct !== null) persistOverlayPrefSilently(KEYS.focusHeightPct, String(focusHeightPct))
-    if (promptMaxWidth !== null) persistOverlayPrefSilently(KEYS.promptMaxWidth, String(promptMaxWidth))
-    if (promptAutoFollow !== null) persistOverlayPrefSilently(KEYS.promptAutoFollow, promptAutoFollow ? '1' : '0')
-    if (maxLines !== null) persistOverlayPrefSilently(KEYS.maxLines, String(maxLines))
+    if (options.persist !== false) {
+      if (enabled !== null) persistOverlayPrefSilently(KEYS.enabled, enabled ? '1' : '0')
+      if (opacity !== null) persistOverlayPrefSilently(KEYS.opacity, String(opacity))
+      if (fontSize !== null) persistOverlayPrefSilently(KEYS.fontSize, String(fontSize))
+      if (fontColor !== null) persistOverlayPrefSilently(KEYS.fontColor, fontColor)
+      if (mode !== null) persistOverlayPrefSilently(KEYS.mode, mode)
+      if (showBg !== null) persistOverlayPrefSilently(KEYS.showBg, showBg ? '1' : '0')
+      if (focusWidthPct !== null) persistOverlayPrefSilently(KEYS.focusWidthPct, String(focusWidthPct))
+      if (focusHeightPct !== null) persistOverlayPrefSilently(KEYS.focusHeightPct, String(focusHeightPct))
+      if (promptMaxWidth !== null) persistOverlayPrefSilently(KEYS.promptMaxWidth, String(promptMaxWidth))
+      if (promptAutoFollow !== null) persistOverlayPrefSilently(KEYS.promptAutoFollow, promptAutoFollow ? '1' : '0')
+      if (maxLines !== null) persistOverlayPrefSilently(KEYS.maxLines, String(maxLines))
+    }
 
     set((state) => ({
       interviewOverlayEnabled: enabled ?? state.interviewOverlayEnabled,

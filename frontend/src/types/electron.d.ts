@@ -47,8 +47,8 @@ declare global {
       getShortcuts: () => Promise<Record<string, { action: string; key: string; defaultKey: string; label: string; category: string; status?: string }>>
       updateShortcuts: (shortcuts: Array<{ action: string; key: string }>) => Promise<{ ok: boolean; error?: string; shortcuts: Record<string, unknown> }>
       resetShortcuts: () => Promise<{ ok: boolean; error?: string; shortcuts: Record<string, unknown> }>
-      syncOverlayWindow?: (payload: Partial<OverlayStatePayload> & { visible?: boolean }) => Promise<{ ok: boolean; visible: boolean }>
-      syncStealthMode?: (payload: { active: boolean }) => Promise<{ ok: boolean }>
+      syncOverlayWindow?: (payload: Partial<OverlayStatePayload> & { initialize?: boolean }) => Promise<{ ok: boolean; visible: boolean }>
+      syncStealthMode?: (payload: { active: boolean; writtenExamMode: boolean }) => Promise<{ ok: boolean }>
       setOverlayInteractive?: (interactive: boolean) => Promise<{ ok: boolean; interactive: boolean }>
       resizeOverlayWindow?: (payload: { width?: number; height?: number }) => Promise<{ ok: boolean; width?: number; height?: number; skipped?: boolean }>
       destroyOverlay?: () => Promise<{ ok: boolean }>
@@ -62,7 +62,7 @@ declare global {
         fontColor: string
         opacity: number
       }) => void
-      onOverlayState?: (callback: (payload: OverlayStatePayload) => void) => (() => void)
+      onOverlayState?: (callback: (payload: Partial<OverlayStatePayload>) => void) => (() => void)
       onShortcuts?: (callback: (payload: Record<string, Record<string, unknown>> | undefined) => void) => (() => void)
       onFocusTabCommand?: (callback: (direction: 'prev' | 'next') => void) => (() => void)
       onOverlayQuestionCommand?: (callback: (direction: 'prev' | 'next') => void) => (() => void)

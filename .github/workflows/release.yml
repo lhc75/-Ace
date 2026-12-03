@@ -30,6 +30,9 @@ jobs:
             frontend/package-lock.json
             desktop/package-lock.json
 
+      - name: Run desktop regression tests
+        run: npm --prefix desktop run test:desktop
+
       - uses: actions/setup-python@v5
         with:
           # Windows 暂留 3.11：3.13 下 Nuitka 生成的 pymupdf C 模块更大，
@@ -84,6 +87,9 @@ jobs:
           cache-dependency-path: |
             frontend/package-lock.json
             desktop/package-lock.json
+
+      - name: Run desktop regression tests
+        run: npm --prefix desktop run test:desktop
 
       - uses: actions/setup-python@v5
         with:
@@ -169,18 +175,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # 仅在推送 v* 标签时运行：把可用的平台产物挂到 GitHub Release 上。
-  # .yml/.blockmap 一并上传，electron-updater 的 GitHub 通道需要它们。
-  #
-  # 不再要求 macOS 构建成功才发布：macOS runner 会因容量问题长时间拿不到
-  # （"The job was not acquired by Runner of type hosted even after multiple
-  # attempts"），此前因此 1.4.4–1.4.6 一个 Release 都没发出。
-  # - Windows 成功即可先发；macOS 产物缺失时标成 pre-release（应用内更新
-  #   读的是 latest，不会把 Mac 用户引到一个没有 dmg 的版本）。
-  # - 之后重跑 macOS 任务时，发布任务会幂等补传 dmg 并去掉 pre-release。
+  # Publish stable tags after both desktop builds finish. The Android companion
+  # is attached when its build succeeds.
   publish-release:
     needs: [build-windows, build-macos, build-android]
-    if: always() && startsWith(github.ref, 'refs/tags/v')
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build-windows.result == 'success' && needs.build-macos.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -195,8 +194,7 @@ jobs:
           name: windows-release
           path: dist/win
 
-      - name: Download macOS artifacts (optional)
-        continue-on-error: true
+      - name: Download macOS artifacts
         uses: actions/download-artifact@v4
         with:
           name: macos-release
@@ -217,28 +215,28 @@ jobs:
           shopt -s nullglob
           TAG="$GITHUB_REF_NAME"
           REPO="${{ github.repository }}"
-          mac=(dist/mac/*)
-          android=(dist/android/*)
-          NOTES_FILE="RELEASE_NOTES_${TAG#v}.md"
+          VERSION="${TAG#v}"
+          test -s "dist/mac/InterviewAce-${VERSION}-arm64.dmg"
+          test -s "dist/mac/InterviewAce-${VERSION}-arm64.zip"
+          test -s "dist/win/InterviewAce-Setup-${VERSION}.exe"
+          test -s "dist/win/InterviewAssistant-Portable-${VERSION}.exe"
+          assets=(dist/win/*.exe dist/win/*.blockmap dist/mac/*.dmg dist/mac/*.zip dist/android/*.apk)
+          if [ -s dist/win/latest.yml ]; then
+            assets+=(dist/win/latest.yml)
+          fi
+          if [ -s dist/mac/latest-mac.yml ]; then
+            assets+=(dist/mac/latest-mac.yml)
+          fi
+          NOTES_FILE="RELEASE_NOTES_${VERSION}.md"
           notes_args=(--generate-notes)
           if [ -f "$NOTES_FILE" ]; then
             notes_args=(--notes-file "$NOTES_FILE")
           fi
-          if ! gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
-            if [ ${#mac[@]} -eq 0 ]; then
-              echo "macOS artifacts missing; publishing Windows/Android pre-release"
-              gh release create "$TAG" -R "$REPO" --title "$TAG" "${notes_args[@]}" --prerelease
-            else
-              gh release create "$TAG" -R "$REPO" --title "$TAG" "${notes_args[@]}"
-            fi
-          fi
-          gh release upload "$TAG" dist/win/* -R "$REPO" --clobber
-          if [ ${#android[@]} -gt 0 ]; then
-            gh release upload "$TAG" "${android[@]}" -R "$REPO" --clobber
-          fi
-          if [ ${#mac[@]} -gt 0 ]; then
-            gh release upload "$TAG" "${mac[@]}" -R "$REPO" --clobber
-            gh release edit "$TAG" -R "$REPO" --prerelease=false
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" -R "$REPO" --clobber
+            gh release edit "$TAG" -R "$REPO" --draft=false --prerelease=false
+          else
+            gh release create "$TAG" "${assets[@]}" -R "$REPO" --verify-tag --title "$TAG" "${notes_args[@]}"
           fi
 
   publish-macos-preview:

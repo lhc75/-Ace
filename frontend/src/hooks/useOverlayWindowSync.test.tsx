@@ -1,16 +1,21 @@
 import { act, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useOverlayWindowSync } from './useOverlayWindowSync'
+import type { OverlayStatePayload } from '@/lib/interviewOverlay'
 import { useUiPrefsStore } from '@/stores/uiPrefsStore'
 
 const noopAsync = () => Promise.resolve()
 
 function setupElectronAPI() {
-  const syncOverlayWindow = vi.fn(noopAsync)
+  const syncOverlayWindow = vi.fn((_payload: Partial<OverlayStatePayload>) => noopAsync())
   const hideWindow = vi.fn(noopAsync)
   const showWindow = vi.fn(noopAsync)
   const getWindowState = vi.fn(() => Promise.resolve({ visible: false, alwaysOnTop: false, contentProtection: true }))
-  const onOverlayState = vi.fn(() => () => {})
+  let overlayStateListener: ((payload: Partial<OverlayStatePayload>) => void) | undefined
+  const onOverlayState = vi.fn((listener: typeof overlayStateListener) => {
+    overlayStateListener = listener
+    return () => { overlayStateListener = undefined }
+  })
   const destroyOverlay = vi.fn(() => Promise.resolve({ ok: true }))
 
   ;(window as unknown as { electronAPI: unknown }).electronAPI = {
@@ -22,7 +27,10 @@ function setupElectronAPI() {
     destroyOverlay,
   }
 
-  return { syncOverlayWindow, hideWindow, showWindow, getWindowState, onOverlayState, destroyOverlay }
+  return {
+    syncOverlayWindow, hideWindow, showWindow, getWindowState, onOverlayState, destroyOverlay,
+    emitOverlayState: (payload: Partial<OverlayStatePayload>) => overlayStateListener?.(payload),
+  }
 }
 
 function Harness({ isRecording, appMode }: { isRecording: boolean; appMode: string }) {
@@ -60,6 +68,7 @@ describe('useOverlayWindowSync', () => {
     expect(api.syncOverlayWindow).toHaveBeenCalledTimes(1)
     expect(api.syncOverlayWindow).toHaveBeenLastCalledWith(
       expect.objectContaining({
+        initialize: true,
         enabled: false,
         opacity: 0.88,
         mode: 'glass',
@@ -118,12 +127,35 @@ describe('useOverlayWindowSync', () => {
     })
 
     expect(api.syncOverlayWindow).toHaveBeenCalledTimes(1)
-    expect(api.syncOverlayWindow).toHaveBeenLastCalledWith(
-      expect.objectContaining({ enabled: true, opacity: 0.5 }),
-    )
-    expect(api.syncOverlayWindow).toHaveBeenLastCalledWith(
-      expect.not.objectContaining({ visible: expect.anything() }),
-    )
+    const payload = api.syncOverlayWindow.mock.lastCall?.[0]
+    expect(payload?.opacity).toBe(0.5)
+    expect(payload).not.toHaveProperty('enabled')
+    expect(payload).not.toHaveProperty('visible')
+  })
+
+  it('accepts a shortcut toggle during style edits without echoing window state', () => {
+    const api = setupElectronAPI()
+    render(<Harness isRecording={false} appMode="assist" />)
+    api.syncOverlayWindow.mockClear()
+
+    act(() => useUiPrefsStore.getState().setInterviewOverlayOpacity(0.35))
+    act(() => api.emitOverlayState({ enabled: true, visible: true }))
+    act(() => useUiPrefsStore.getState().setInterviewOverlayFontSize(22))
+
+    expect(useUiPrefsStore.getState()).toMatchObject({
+      interviewOverlayEnabled: true,
+      interviewOverlayVisible: true,
+      interviewOverlayOpacity: 0.35,
+      interviewOverlayFontSize: 22,
+    })
+    expect(localStorage.getItem('ia_overlay_enabled')).toBe('1')
+    act(() => api.emitOverlayState({ enabled: true, visible: false }))
+    act(() => useUiPrefsStore.getState().setInterviewOverlayMaxLines(5))
+    expect(useUiPrefsStore.getState().interviewOverlayVisible).toBe(false)
+    for (const [payload] of api.syncOverlayWindow.mock.calls) {
+      expect(payload).not.toHaveProperty('enabled')
+      expect(payload).not.toHaveProperty('visible')
+    }
   })
 
   it('destroys overlay only when the hook unmounts', async () => {

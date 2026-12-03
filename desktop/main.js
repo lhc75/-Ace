@@ -230,6 +230,7 @@ const protectedOverlayEnabled = process.platform === 'darwin'
   && app.commandLine.hasSwitch('ace-protected-overlay');
 let protectedOverlayFailureReported = false;
 let stealthModeActive = false;
+let writtenExamMode = false;
 // 隐身期间悬浮窗是否临时可交互：悬浮窗渲染进程检测到光标进入面板时置 true
 // （放行点击/滚动/拖动到面板本身），光标离开置 false（点击重新穿透到考试窗口）。
 // 悬浮窗是 focusable:false 的非激活 panel，点击它不会让考试窗口失去 key 焦点，
@@ -445,7 +446,7 @@ function getNormalOverlayBounds(mode) {
   };
 }
 
-function applyOverlayModeBounds() {
+function applyOverlayModeBounds({ preservePosition = false } = {}) {
   if (!overlayWindow || overlayWindow.isDestroyed()) return;
   const mode = resolveOverlayMode();
   overlayWindow.setMinimumSize(
@@ -453,6 +454,11 @@ function applyOverlayModeBounds() {
     mode === 'prompt' ? PROMPT_OVERLAY_MIN_SIZE.height : OVERLAY_PRESET.minHeight,
   );
   const bounds = mode === 'focus' ? getFocusOverlayBounds() : getNormalOverlayBounds(mode);
+  if (preservePosition) {
+    const { x, y } = overlayWindow.getBounds();
+    bounds.x = x;
+    bounds.y = y;
+  }
   overlayWindow.setBounds(bounds, false);
 }
 
@@ -847,12 +853,27 @@ function createOverlayWindow() {
   return overlayWindow;
 }
 
-function sendOverlayState(payload) {
-  lastOverlayState = payload;
-  [mainWindow, overlayWindow].forEach((win) => {
-    if (!win || win.isDestroyed()) return;
-    win.webContents.send('overlay-state', payload);
-  });
+function sendOverlayState(state, mainPatch) {
+  lastOverlayState = state;
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.webContents.send('overlay-state', state);
+  }
+  // The settings page already has the latest edits. Echo only window state.
+  if (mainPatch && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('overlay-state', mainPatch);
+  }
+}
+
+function hideMainWindowForOverlay() {
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) return;
+  mainWindow._hiddenByOverlay = true;
+  mainWindow.hide();
+}
+
+function hideOverlayWindow() {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return;
+  overlayWindow._pendingShow = false;
+  overlayWindow.hide();
 }
 
 function sendShortcutsState() {
@@ -884,8 +905,7 @@ function showOverlayWindow({ preserveBounds = false } = {}) {
   if (!overlayWindow || overlayWindow.isDestroyed()) return;
   if (overlayWindow._protectedOverlay?.canShow() === false) return;
   if (!lastOverlayState?.visible) {
-    overlayWindow._pendingShow = false;
-    overlayWindow.hide();
+    hideOverlayWindow();
     return;
   }
   if (!overlayWindow._overlayReady) {
@@ -1886,12 +1906,7 @@ const shortcutCallbacks = {
     // the toggle so one physical press cannot hide and immediately re-show it.
     if (Date.now() < overlayToggleBlockedUntil) return;
     overlayToggleBlockedUntil = Date.now() + 350;
-    // 不能只看 lastOverlayState.visible：主窗口的 useOverlayWindowSync 每次
-    // 渲染都会回推一份不带 visible 的状态并隐藏窗口，overlay 实际已隐藏时
-    // lastOverlayState.visible 可能仍停留在 true，按一次快捷键会被误判为
-    // "关闭"，出现"按第一次没反应、第二次才打开/关不上"的双按现象。
-    // 显隐状态以真实窗口为准（就绪期间看 _pendingShow 待显示标志），
-    // lastOverlayState 只用于窗口已被销毁等兜底场景。
+    // While the renderer loads, a second press can cancel a queued show.
     const windowVisible = Boolean(
       overlayWindow
       && !overlayWindow.isDestroyed()
@@ -1904,23 +1919,17 @@ const shortcutCallbacks = {
       enabled: nextVisible || lastOverlayState.enabled,
       visible: nextVisible,
     };
-    sendOverlayState(nextState);
+    sendOverlayState(nextState, { enabled: nextState.enabled, visible: nextVisible });
     syncFocusOverlayShortcuts();
 
     if (nextVisible) {
-      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
-        mainWindow._hiddenByOverlay = true;
-        mainWindow.hide();
-      }
+      if (writtenExamMode) hideMainWindowForOverlay();
       createOverlayWindow();
       showOverlayWindow();
     } else {
       // 快捷键仅切换 overlay 可见性, 主窗口保持原状 (用户可通过 Cmd+B 或托盘唤回).
       // 只有 ControlBar 的 "结束面试" 按钮会走 sync-overlay-window IPC 恢复主窗口.
-      if (overlayWindow && !overlayWindow.isDestroyed()) {
-        overlayWindow._pendingShow = false;
-        overlayWindow.hide();
-      }
+      hideOverlayWindow();
     }
   },
   moveOverlayToMouse: () => {
@@ -2037,6 +2046,7 @@ ipcMain.handle('reset-shortcuts', () => {
   return result;
 });
 ipcMain.handle('sync-stealth-mode', (_event, payload = {}) => {
+  writtenExamMode = payload?.writtenExamMode === true;
   applyStealthMode(Boolean(payload?.active));
   return { ok: true, active: stealthModeActive };
 });
@@ -2091,46 +2101,42 @@ ipcMain.handle('sync-overlay-window', (_event, payload = {}) => {
     if (Number.isFinite(maxLines)) style.maxLines = Math.max(0, Math.min(50, Math.round(maxLines)));
   }
 
-  const nextEnabled = typeof payload.enabled === 'boolean' ? payload.enabled : Boolean(lastOverlayState.enabled);
-  const nextVisible = typeof payload.visible === 'boolean' ? payload.visible : Boolean(lastOverlayState.visible);
+  const previous = lastOverlayState;
+  const hasVisibility = typeof payload.visible === 'boolean';
+  const initializing = payload.initialize === true;
+  const visible = hasVisibility ? payload.visible : previous.visible;
+  const enabledPreference = typeof payload.enabled === 'boolean' && (!initializing || !previous.initialized)
+    ? payload.enabled
+    : previous.enabled;
+  const enabled = visible || enabledPreference;
+  const state = { ...previous, ...style, initialized: true, enabled, visible };
+  const modeChanged = previous.mode !== state.mode;
+  const focusSizeChanged = state.mode === 'focus'
+    && (previous.focusWidthPct !== state.focusWidthPct || previous.focusHeightPct !== state.focusHeightPct);
+  const mainPatch = initializing ? { enabled, visible } : hasVisibility ? { visible } : undefined;
+  sendOverlayState(state, mainPatch);
+  if (previous.visible !== visible || modeChanged) syncFocusOverlayShortcuts();
 
-  const state = { ...lastOverlayState, ...style, enabled: nextEnabled, visible: nextVisible };
-  state.initialized = true;
-  const visibleChanged = Boolean(lastOverlayState.visible) !== state.visible;
-
-  lastOverlayState = state;
-  sendOverlayState(state);
-  syncFocusOverlayShortcuts();
-
-  if (visibleChanged) {
-    if (state.visible) {
-      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
-        mainWindow._hiddenByOverlay = true;
-        mainWindow.hide();
-      }
-    } else {
-      if (mainWindow && !mainWindow.isDestroyed() && mainWindow._hiddenByOverlay) {
-        mainWindow._hiddenByOverlay = false;
+  if (hasVisibility && !visible) {
+    hideOverlayWindow();
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow._hiddenByOverlay) {
+      mainWindow._hiddenByOverlay = false;
+      if (!mainWindow.isVisible()) {
         mainWindow.show();
         mainWindow.focus();
       }
     }
-  }
-
-  if (!state.visible) {
-    if (overlayWindow && !overlayWindow.isDestroyed()) {
-      overlayWindow._pendingShow = false;
-      overlayWindow.hide();
-    }
-    return { ok: true, visible: false };
-  }
-
-  if (!overlayWindow || overlayWindow.isDestroyed()) {
+  } else if (hasVisibility && visible && !previous.visible) {
+    hideMainWindowForOverlay();
     createOverlayWindow();
+    showOverlayWindow();
+  } else if (hasVisibility && visible && !overlayWindow?.isVisible()) {
+    createOverlayWindow();
+    showOverlayWindow();
+  } else if (visible && overlayWindow?._overlayReady && (modeChanged || focusSizeChanged)) {
+    applyOverlayModeBounds({ preservePosition: previous.mode !== 'focus' && state.mode !== 'focus' });
   }
-
-  showOverlayWindow();
-  return { ok: true, visible: true };
+  return { ok: true, visible };
 });
 ipcMain.handle('get-overlay-state', () => lastOverlayState);
 ipcMain.on('protected-overlay-frame', (event, frame) => {
@@ -2152,6 +2158,7 @@ ipcMain.handle('resize-overlay-window', (_event, payload = {}) => {
   const height = Number.isFinite(nextHeight)
     ? Math.max(PROMPT_OVERLAY_MIN_SIZE.height, Math.min(Math.round(area.height * PROMPT_OVERLAY_MAX_SIZE.heightRatio), Math.round(nextHeight)))
     : bounds.height;
+  if (width === bounds.width && height === bounds.height) return { ok: true, width, height };
   // Preserve the user's anchor, including positions inside the macOS menu bar.
   overlayAutoResizeUntil = Date.now() + 500;
   overlayWindow.setBounds({ width, height }, false);
