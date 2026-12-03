@@ -9,7 +9,7 @@
     "dist:win": "npm run build:native && electron-builder --win --x64",
     "dist:mac": "npm run build:native && electron-builder --mac --arm64",
     "build:native": "node-gyp rebuild",
-    "test:desktop": "node --test *.test.js",
+    "test:desktop": "node --test",
     "test:win-native": "npm run build:native && electron scripts/windows-capture-check.js"
   },
   "devDependencies": {
