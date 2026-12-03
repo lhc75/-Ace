@@ -28,11 +28,13 @@ function mockWindow(visible, bounds) {
   };
 }
 
-function fixture(platform, { mainVisible = true } = {}) {
+function fixture(platform, { mainVisible = true, mainFocused = mainVisible } = {}) {
   const handlers = new Map();
   const display = { workArea: { x: 0, y: 32, width: 1280, height: 720 } };
   const main = mockWindow(mainVisible);
+  main.isFocused = () => mainFocused && main.isVisible();
   const overlay = mockWindow(false, { x: 270, y: 130, width: 480, height: 320 });
+  const workspacePolicies = [];
   const electron = {
     app: {
       commandLine: { appendSwitch() {}, hasSwitch: () => false },
@@ -82,7 +84,7 @@ function fixture(platform, { mainVisible = true } = {}) {
         case './captureProtection': return { protectWindowFromCapture() {}, setWindowCaptureProtection() {} };
         case './windowOptions': return {
           ...require('./windowOptions'),
-          applyOverlayWorkspacePolicy() {},
+          applyOverlayWorkspacePolicy: (_window, policy) => workspacePolicies.push(policy.preserveAppFocus),
           keepWindowInFront() {},
         };
         default: return require(id);
@@ -93,6 +95,7 @@ function fixture(platform, { mainVisible = true } = {}) {
   return {
     main,
     overlay,
+    workspacePolicies,
     toggle: context.toggle,
     finishLoading: context.finishLoading,
     sync: (payload) => handlers.get('sync-overlay-window')({}, payload),
@@ -100,6 +103,14 @@ function fixture(platform, { mainVisible = true } = {}) {
     state: () => handlers.get('get-overlay-state')(),
   };
 }
+
+test('macOS preserves Ace focus and keeps the normal Space policy when another app is focused', () => {
+  for (const mainFocused of [true, false]) {
+    const { toggle, workspacePolicies } = fixture('darwin', { mainFocused });
+    toggle();
+    assert.deepEqual(workspacePolicies, [mainFocused]);
+  }
+});
 
 for (const platform of ['darwin', 'win32']) {
   test(`${platform}: appearance updates preserve visible window and main page`, () => {

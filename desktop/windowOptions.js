@@ -108,7 +108,7 @@ function consumePendingOverlayShow(win, visible) {
 
 let _frontReassertTimer = null;
 
-function applyOverlayWorkspacePolicy(win) {
+function applyOverlayWorkspacePolicy(win, { preserveAppFocus = false } = {}) {
   if (!win || win.isDestroyed() || typeof win.setVisibleOnAllWorkspaces !== 'function') {
     return;
   }
@@ -116,10 +116,12 @@ function applyOverlayWorkspacePolicy(win) {
 
   try {
     if (process.platform === 'darwin') {
-      // Do not skip Electron's process-type transformation here. A normal
-      // foreground app needs that transformation for macOS to place the
-      // window in every Space, including another app's fullscreen Space.
-      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      // The process-type transformation can blur Ace's focused main window.
+      // Use it when showing the overlay from another app or Space.
+      win.setVisibleOnAllWorkspaces(true, {
+        visibleOnFullScreen: true,
+        skipTransformProcessType: preserveAppFocus,
+      });
     } else if (process.platform === 'linux') {
       win.setVisibleOnAllWorkspaces(true);
     } else {

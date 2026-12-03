@@ -337,7 +337,10 @@ function applyOverlayWorkspacePolicyForMain(win, force = false) {
   // main.js 侧包装：force=true 用于窗口可见后重新声明 workspace 策略。
   if (!win || win.isDestroyed()) return;
   if (force) win._overlayWorkspacePolicyApplied = false;
-  applyOverlayWorkspacePolicy(win);
+  applyOverlayWorkspacePolicy(win, {
+    preserveAppFocus: process.platform === 'darwin'
+      && Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()),
+  });
 }
 
 const FRONT_REASSERT_LEVEL = 1;

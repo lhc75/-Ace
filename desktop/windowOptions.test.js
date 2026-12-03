@@ -188,10 +188,28 @@ test('relayChildOutput prefixes text and never throws on target write failure', 
 // 任何“置顶重申”都必须跳过，否则快捷键关闭悬浮窗后会被定时器又顶出来。
 
 const {
+  applyOverlayWorkspacePolicy,
   applyTopMost,
   keepWindowInFront,
   stopFrontReassert,
 } = require('./windowOptions');
+
+test('macOS overlay Space policy skips the process-type transform while retaining fullscreen visibility', {
+  skip: process.platform !== 'darwin',
+}, () => {
+  const calls = [];
+  const win = {
+    isDestroyed: () => false,
+    setVisibleOnAllWorkspaces: (visible, options) => calls.push({ visible, ...options }),
+  };
+  applyOverlayWorkspacePolicy(win, { preserveAppFocus: true });
+  win._overlayWorkspacePolicyApplied = false;
+  applyOverlayWorkspacePolicy(win);
+  assert.deepEqual(calls, [
+    { visible: true, visibleOnFullScreen: true, skipTransformProcessType: true },
+    { visible: true, visibleOnFullScreen: true, skipTransformProcessType: false },
+  ]);
+});
 
 function makeFakeWin({ visible = true } = {}) {
   return {

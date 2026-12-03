@@ -10,7 +10,7 @@ on:
 
 concurrency:
   group: release-win-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   build-windows:
