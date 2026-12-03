@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 
 const {
   buildInstallHelperScript,
@@ -54,6 +55,7 @@ test('非法 pid 时退化为短暂等待，不会卡住安装', () => {
 });
 
 test('助手脚本与日志路径落在 userData 目录', () => {
-  assert.equal(helperScriptPath('/data'), '/data/update-install.ps1');
-  assert.equal(helperLogPath('/data'), '/data/update-install.log');
+  const userDataDir = path.resolve('data');
+  assert.equal(helperScriptPath(userDataDir), path.join(userDataDir, 'update-install.ps1'));
+  assert.equal(helperLogPath(userDataDir), path.join(userDataDir, 'update-install.log'));
 });
